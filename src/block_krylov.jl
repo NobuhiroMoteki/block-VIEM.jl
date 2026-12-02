@@ -14,8 +14,9 @@
 #                     through the mass-matrix normalization.
 #
 #   block_gmres     — unrestarted Block GMRES via block-Arnoldi with thin
-#                     QR of each new block Krylov vector. Follows
-#                     Simoncini & Szyld (Num. Lin. Alg. 1996). Useful as
+#                     QR of each new block Krylov vector. See
+#                     Simoncini & Gallopoulos (Linear Algebra Appl. 247,
+#                     1996) for its convergence properties. Useful as
 #                     a fallback when BiCGSTAB breakdowns or stagnates.
 #
 # Both solvers only need `A * X` (block MVP) — no transpose and no
@@ -120,8 +121,9 @@ end
 
 Unrestarted Block GMRES for `A X = B`, with `X`, `B` of shape `(N, L)`.
 Builds a block Krylov basis `V_1, V_2, …` via block-Arnoldi with thin
-QR factorization of each new block MVP result (Simoncini & Szyld,
-NLAA 1996). Each outer iteration performs exactly one block MVP
+QR factorization of each new block MVP result (see Simoncini & Gallopoulos,
+Linear Algebra Appl. 247, 1996). Each outer iteration performs exactly one
+block MVP
 `W = A * V_k`.
 
 Memory cost is `O(maxiter · N · L)` — the full block Krylov basis is
