@@ -27,8 +27,11 @@ so downstream analysis pipelines work with either without modification.
 2. **AIM/FFT-accelerated block-Krylov solver.** The Adaptive Integral
    Method (AIM) computes matrix-vector products in O(N log N) via FFT.
    Block GMRES (default since v0.7.1) / Block BiCGSTAB solve all
-   particle orientations simultaneously. AIM grid pitch is auto-detected
-   from the mesh.
+   particle orientations simultaneously. The block solve needs fewer
+   iterations as the number of orientations grows, and it converges in
+   cases where the solve of a single orientation does not. See
+   [Multi-orientation solve with block GMRES](#multi-orientation-solve-with-block-gmres).
+   AIM grid pitch is auto-detected from the mesh.
 3. **Multi-orientation batch solve.** Supports deterministic uniform Euler
    angle grids on SO(3) (`N_alpha` x `N_beta` x `N_gamma`), identical to
    block-DDA_Py. **Spheroid mode** (`ab_ratio=1`, `beta=0`) solves only
@@ -59,12 +62,12 @@ so downstream analysis pipelines work with either without modification.
    continues (matching block-DDA_Py).
 8. **Mie reference.** Each sweep condition is compared to the Mie solution
    for the volume-equivalent sphere with axis-averaged refractive index.
-9. **Refractive-index sweep with one Krylov process (v0.8.0).** For a
-   homogeneous isotropic particle all refractive indices on one mesh are
-   solved by a single shifted block-GMRES process. The AIM operator is
-   built once per mesh. Measured gain over one solve per index: about 3,
-   10 and 29–30 for 3, 10 and 30 indices. Available in the sweep drivers
-   as `--shifted-ri`.
+9. **Refractive-index sweep with shifted block GMRES (v0.8.0).** For a
+   homogeneous isotropic particle all refractive indices of a set are
+   solved, for all orientations, by one block Krylov process on one mesh.
+   The time of the set is close to that of a single refractive index.
+   Available through the API and as `--shifted-ri` in the sweep drivers.
+   See [Refractive-index sweeps with shifted block GMRES](#refractive-index-sweeps-with-shifted-block-gmres).
 
 ### Validation
 
@@ -210,53 +213,17 @@ The `return_D=true` keyword causes `solve_cas_v2_orientations` to return
 D-field expansion coefficients for computing cross sections or other
 post-processing.
 
-### Refractive-index sweep with one Krylov process (v0.8.0)
-
-For a homogeneous isotropic particle the systems of different refractive
-indices on one mesh are shifts of one operator,
-`Z(m_p) = (kappa/eps_bg) (tau M - K)` with `tau = 1/((m_p/m_m)^2 - 1)`.
-`solve_cas_v2_orientations_shifted` solves all of them, for all
-orientations, with a single shifted block-GMRES process:
-
-```julia
-m_p_list = [2.7 + 0.1im, 2.9 + 0.1im, 3.1 + 0.1im]
-results, info = solve_cas_v2_orientations_shifted(
-    basis, euler_list;
-    wl_0 = 0.638, m_m = 1.0, m_p_list = m_p_list,
-    tol = 1e-5, maxiter = 200,
-)
-# results[s, i]: CASv2Result of m_p_list[s] and euler_list[i]
-# info.iterations, info.converged, info.residual_norm: one entry per refractive index
-```
-
-- The AIM operator is built once per mesh instead of once per refractive
-  index. The block Krylov space is shared, so the number of block
-  products is that of the slowest index. Measured gain over one solve
-  per index on the same mesh: 3.0–3.2 for 3 indices, 9.9–10.4 for 10
-  and 29–30 for 30 (25,680 to 124,049 unknowns,
-  [docs/benchmark_results.md §11](docs/benchmark_results.md#11-shifted-block-gmres-for-refractive-index-sweeps)).
-- The convergence criterion is the one of `solve_cas_v2_orientations`,
-  `‖B − Z D‖_F / ‖B‖_F < tol`, for every refractive index. The results
-  agree with independent solves on the same mesh to the solver tolerance.
-- The mesh is shared. Build it for the largest `|m_p|` of the list.
-- Refractive indices of similar contrast should be solved together,
-  because the slowest one sets the iteration count.
-- Isotropic indices only. A 3-component `m_p` raises an `ArgumentError`.
-
-The sweep drivers `benchmarks/cas_v2/ironoxide_sweep_h5.jl`,
-`benchmarks/cas_v2/spheroid_sweep_h5.jl` and `viem_results/run_viem.jl`
-use this path with `--shifted-ri`. Their default mode is unchanged. The solver itself is
-exposed as `block_gmres_shifted(C, B, taus; tol, maxiter)` for any
-operator `C` supporting `C * X::AbstractMatrix`. The formulation is in
-`docs/theory_note.pdf` (Sec. 11, "Shifted Block GMRES for
-Refractive-Index Sweeps").
-
 **Mass-matrix preconditioning for ordinary solves.**
 `solve_cas_v2_orientations(...; precond = :mass_right)` runs the block
 solver on `Z M⁻¹` (sparse Cholesky of the mass matrix). The convergence
 criterion is unchanged. In the tests of the theory note the block-GMRES
 iteration count dropped to 0.23–0.59 of the unpreconditioned one. The
 default is `precond = :none`.
+
+**Many refractive indices on one mesh.** For a homogeneous isotropic
+particle `solve_cas_v2_orientations_shifted` solves a list of refractive
+indices with one block Krylov process. See
+[Refractive-index sweeps with shifted block GMRES](#refractive-index-sweeps-with-shifted-block-gmres).
 
 ### Parallel execution
 
@@ -364,12 +331,7 @@ julia --project=. viem_results/check_h5.jl
 - **`--shifted-ri`** (v0.8.0): solves all isotropic entries of
   `m_p_xyz_list` of a (shape, wavelength) slot with one shifted
   block-GMRES process, as `run_dda.py --shifted-ri` of block-DDA_Py does.
-  The mesh is the per-shape mesh of the default mode, so the results
-  agree with the default mode to the solver tolerance. Anisotropic
-  entries are solved one at a time. In `/target/cost/` the time fields of
-  the entries solved together hold the batch time divided by the number
-  of entries. A file keeps the mode it was started with (attribute
-  `shifted_ri` of `/target`).
+  See [Refractive-index sweeps with shifted block GMRES](#refractive-index-sweeps-with-shifted-block-gmres).
 
 The HDF5 layout (`/target/simulated_data/...`) with datasets
 `S_fw_PCAS_theta`, `S_fw_PCAS_phi`, `S_bk_OCBS`, `C_ext`, `C_abs`,
@@ -401,6 +363,316 @@ definition. The files of the v0.7.8 production run are in the git history
 (commit `416cece`). The cost fields of the regenerated files come from a
 different machine than those of the other paper files and are not
 comparable with them.
+
+## Multi-orientation solve with block GMRES
+
+The observables of a particle are needed for many orientations. Every
+orientation gives one right-hand side of the same linear system.
+`solve_cas_v2_orientations` solves all $L$ orientations of a call as one
+block with block GMRES (`method = :aim_gmres`, the default). This
+shares the mesh and the AIM operator, and it also improves the
+convergence of the iteration.
+
+### Why the block converges faster
+
+- A solve of one orientation searches its solution in the Krylov space
+  of its own right-hand side. After $k$ iterations this space has the
+  dimension $k$.
+- The block solve searches the solution of every orientation in the
+  block Krylov space of all $L$ right-hand sides. After $k$ iterations
+  its dimension is up to $kL$. Block GMRES minimises the residual of all
+  orientations over this larger space.
+- Simoncini and Gallopoulos (1996) give the convergence theory of block
+  GMRES. The measurements below show the size of the effect for this
+  solver.
+
+One block iteration costs $L$ matrix-vector products, one per
+orientation. The number of products per orientation is therefore the
+iteration count, and a lower iteration count is a real saving.
+
+### Measured iteration counts
+
+Block-GMRES iterations to tol = $10^{-5}$ (at most 200) against the
+number of orientations $L$. Particles in vacuum at
+$\lambda_0 = 0.638$ μm. The oblate spheroid has $b/c = 3$ and the GRE
+has $\beta = 0.2$. The orientation sets are nested and drawn uniformly
+over the sphere. $N$ is the number of unknowns and $a_\text{eq}$ the
+volume-equivalent radius.
+
+| Particle | $m_p$ | $a_\text{eq}$ (μm) | $N$ | $L$ = 1 | 2 | 4 | 8 | 16 | 32 | 64 | 128 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| sphere | 1.5 + 0.01i | 0.4 | 34,730 | 55 | 49 | 41 | 34 | 29 | 26 | 25 | 23 |
+| oblate | 1.5 + 0.01i | 0.4 | 35,871 | 53 | 49 | 42 | 35 | 31 | 27 | 26 | 24 |
+| GRE | 1.5 + 0.01i | 0.4 | 41,285 | 167 | 135 | 108 | 89 | 74 | 65 | 57 | 50 |
+| sphere | 2.0 | 0.4 | 80,810 | 197 | 150 | 103 | 68 | 47 | 37 | 31 | 30 |
+| oblate | 2.0 | 0.4 | 81,312 | > 200 | 141 | 97 | 63 | 45 | 36 | 30 | 28 |
+| GRE | 2.0 | 0.4 | 80,810 | > 200 | > 200 | 178 | 125 | 93 | 76 | 64 | 57 |
+| sphere | Au | 0.2 | 54,806 | > 200 | > 200 | > 200 | > 200 | > 200 | > 200 | 199 | 158 |
+| oblate | Au | 0.2 | 54,703 | > 200 | > 200 | > 200 | > 200 | > 200 | > 200 | > 200 | 183 |
+| GRE | Au | 0.2 | 54,806 | > 200 | > 200 | > 200 | > 200 | > 200 | > 200 | > 200 | > 200 |
+
+"> 200" means that the tolerance was not reached within 200 iterations.
+Au is $m_p = 0.17525 + 3.4830i$. The table shows the largest size of
+each file. The data are the datasets `/target/rhs_scaling/gmres/iters`
+of `viem_results/paper/{sphere,oblate,gre}_{n15,n20,Au}.hdf5`, produced
+with v0.7.8 by
+[viem_results/paper/run_rhs_scaling.jl](viem_results/paper/run_rhs_scaling.jl).
+
+- **The iteration count falls with $L$ in every case that converges.**
+  From 1 to 128 orientations it falls by a factor of 2.2 to 2.4 for the
+  sphere and the oblate spheroid with $m_p = 1.5 + 0.01i$, by 3.3 for
+  the GRE with the same index and by 6.6 for the sphere with
+  $m_p = 2.0$.
+- **The block converges where a single orientation does not.** Within
+  200 iterations the oblate spheroid with $m_p = 2.0$ converges from
+  $L = 2$, the GRE with $m_p = 2.0$ from $L = 4$, the Au sphere from
+  $L = 64$ and the Au oblate spheroid at $L = 128$. The Au GRE does not
+  converge at any $L$ of the table.
+- **The set-up is shared as well.** The mesh and the AIM operator are
+  built once for the block, so the time per orientation falls by more
+  than the iteration count. The files hold the measured times
+  (`t_total_s`, and `t_end2end_per_orient_s` = total time divided by
+  $L$).
+- **The mass-matrix preconditioner adds to the gain.** For an Au sphere
+  with $a_\text{eq}$ = 0.1 μm the count at $L = 64$ is 105 without and
+  47 with `precond = :mass_right`. At $L = 1$ it is more than 200
+  without and 176 with it
+  ([docs/benchmark_results.md §11.2](docs/benchmark_results.md#112-right-preconditioning-with-the-mass-matrix)).
+
+### Cost of a larger block
+
+- The memory grows with $L$. For the sphere with $m_p = 2.0$ the peak
+  resident memory of the run above was 9.6 GB at $L = 64$ and 19.0 GB at
+  $L = 128$. One contribution is the Krylov basis: block GMRES is not
+  restarted and keeps $N \times L$ complex numbers per iteration.
+- Next to the $L$ matrix-vector products, every iteration
+  orthogonalises the new block against the stored basis. This cost grows
+  with $L^2$ and with the iteration number.
+- Pass all orientations of a particle in one call when the memory
+  allows it. Splitting them into several calls gives up part of the
+  gain.
+
+The multi-orientation block solve is the subject of Moteki (2026). The
+formulation is in `docs/theory_note.pdf`, Sec. "AIM-accelerated
+block-Krylov multi-orientation solve".
+
+## Refractive-index sweeps with shifted block GMRES
+
+Available from v0.8.0.
+
+A lookup table of scattering observables needs the solution for many
+particle refractive indices at a fixed shape, size and wavelength. For a
+homogeneous isotropic particle block-VIEM.jl solves all refractive
+indices of such a set, for all orientations, with one block Krylov
+process on one mesh. The time of the whole set is close to the time of a
+single refractive index. The sister code block-DDA_Py has the same
+feature under the same option name `--shifted-ri`.
+
+### Method
+
+For a homogeneous isotropic particle the impedance matrix factorises as
+
+$$
+\mathbf{Z}(m_p) = \frac{\kappa}{\epsilon_\text{bg}}
+                  \bigl(\tau\,\mathbf{M} - \mathbf{K}\bigr),
+\qquad
+\tau = \frac{1}{(m_p/m_m)^2 - 1},
+\qquad
+\kappa = 1 - \frac{m_m^2}{m_p^2}.
+$$
+
+- **Only a scalar changes.** The mass matrix $\mathbf{M}$ depends on the
+  mesh only. The radiation matrix $\mathbf{K}$ contains the Green's
+  function of the background medium and no material constant of the
+  particle. The right-hand side $\mathbf{B}$ holds the incident plane
+  waves, one column per orientation. A change of refractive index
+  changes the shift $\tau$ and the scalar factor of the solution.
+- **Every refractive index is a shift of one operator.** Right
+  preconditioning with $\mathbf{M}^{-1}$ gives
+  $(\tau\,\mathbf{I} - \mathbf{C})\,\mathbf{Y} = \mathbf{B}$ with
+  $\mathbf{C} = \mathbf{K}\mathbf{M}^{-1}$, up to the scalar factor.
+  $\mathbf{M}^{-1}$ is applied with a sparse Cholesky factor.
+- **One Krylov basis serves all refractive indices.** The block Krylov
+  space of $\tau\,\mathbf{I} - \mathbf{C}$ does not depend on $\tau$.
+  One block Arnoldi process on $\mathbf{C}$ builds the basis. Each
+  refractive index then gets its own minimum-residual solution from a
+  small least-squares problem in that basis.
+- **The stopping rule is that of the ordinary solver.** Every refractive
+  index must reach
+  $\lVert\mathbf{B} - \mathbf{Z}\mathbf{D}\rVert_F / \lVert\mathbf{B}\rVert_F < \text{tol}$.
+  The process ends when the slowest index has converged.
+- **The AIM operator is built once.** It is built for one refractive
+  index of the list, the one of largest $|\kappa|$. Its FFT part and
+  its near-field correction store $\kappa\,\mathbf{K}$, so
+  $\mathbf{K}$ follows by a division by $\kappa$. The ordinary mode
+  builds the operator again for every index.
+
+The method combines the shifted-Krylov approach that Argentin,
+Inzhevatkin and Yurkin (2026) applied to the discrete dipole
+approximation with the multi-orientation block GMRES of Moteki (2026).
+The full formulation is in `docs/theory_note.pdf`, Sec. 11.
+
+### Use through the API
+
+```julia
+using BlockVIEM
+
+# The mesh is shared by all refractive indices of the list.
+# It must resolve the largest |m_p|.
+mesh  = read_msh("spheroid.msh")
+basis = build_swg_basis(mesh; include_boundary_faces = true)
+
+euler_list = [(0.0, 0.0, 0.0), (0.3, 0.7, 0.5), (0.0, π/2, 0.0)]
+m_p_list   = [2.7 + 0.1im, 2.9 + 0.1im, 3.1 + 0.1im]
+
+results, info = solve_cas_v2_orientations_shifted(
+    basis, euler_list;
+    wl_0 = 0.638, m_m = 1.0, m_p_list = m_p_list,
+    tol = 1e-5, maxiter = 200,
+)
+# results[s, i]   : CASv2Result of m_p_list[s] and euler_list[i]
+# info.iterations : iteration count of each refractive index
+# info.converged, info.residual_norm : also one entry per refractive index
+```
+
+- The inputs `wl_0`, `m_m` and the entries of `m_p_list` have the meaning
+  they have in `solve_cas_v2_orientations`. The defaults are
+  `tol = 1e-5` and `maxiter = 100`.
+- `info` also holds `residual_history`, `n_block_iterations` and the
+  wall times of the stages (`timing`).
+- After the solve the residual of the slowest index is computed again
+  from $\mathbf{M}$ and $\mathbf{K}$ (`verify = :hardest`). `verify = :all`
+  checks every index.
+- An index that does not converge within `maxiter` is flagged in
+  `info.converged`. Its observables come from its minimum-residual
+  iterate.
+- The solver itself is `block_gmres_shifted(C, B, taus; tol, maxiter)`.
+  It accepts any operator `C` that supports `C * X::AbstractMatrix`.
+
+### Use in the sweep drivers
+
+The three sweep drivers accept `--shifted-ri`. Without the option their
+output is unchanged.
+
+```bash
+# Parameter sweep over an HDF5 file (block-DDA_Py layout)
+julia --project=. -t auto viem_results/run_viem.jl path/to/file.hdf5 --shifted-ri
+
+# Spheroid lookup table
+julia --project=. -t auto benchmarks/cas_v2/spheroid_sweep_h5.jl --shifted-ri --output my_lut.h5
+
+# Iron-oxide spheroid lookup table
+julia --project=. -t auto benchmarks/cas_v2/ironoxide_sweep_h5.jl --species hematite --shifted-ri
+```
+
+- `run_viem.jl` solves the isotropic entries of `m_p_xyz_list` of a
+  (shape, wavelength) slot in one batch. Anisotropic entries are solved
+  one at a time by the ordinary solver. The lookup-table drivers solve
+  the refractive-index axis of a (wavelength, size, shape) slot in one
+  batch.
+- Both modes use the same mesh for a slot, so their results agree to the
+  solver tolerance (table below).
+- A file keeps the mode it was started with. The attribute `shifted_ri`
+  records it, and `run_viem.jl` refuses to resume a file in the other
+  mode. Use the option for new output files.
+- In `/target/cost/` of a `run_viem.jl` file the time fields of the
+  entries solved together hold the batch time divided by the number of
+  entries. `peak_rss_bytes` is the peak of the batch. The iteration
+  count, the convergence flag and the residual history are per
+  refractive index.
+- `run_viem.jl` needs `SOLVER_METHOD = :aim_gmres` and
+  `REUSE_PROJECTION_PER_SHAPE = true` for this option. Both are the
+  defaults.
+
+### Measured speed-up
+
+Oblate spheroid with $b/c = 2$ in vacuum at $\lambda_0 = 0.638$ μm,
+tol = $10^{-5}$, 8 threads on one processor (2 × Xeon E5-2620 v4).
+Iron oxide: $N_m$ equispaced refractive indices from $2.7 + 0.1i$ to
+$3.1 + 0.1i$. Dielectric: from 1.35 to 1.70. $N$ is the number of
+unknowns and $L$ the number of orientations.
+
+- $T_B$: one ordinary solve per refractive index. The mesh, the AIM
+  projection and the mass matrix are shared, and the AIM operator is
+  built again for every index. This is the default mode of
+  `ironoxide_sweep_h5.jl`.
+- $T_C$: one shifted solve for all refractive indices.
+
+Both are total wall times, with the shared set-up and the observables.
+
+| Particle | $N$ | $L$ | $T_C$ (s) for $N_m$ = 1 / 3 / 10 / 30 | Gain $T_B / T_C$ for $N_m$ = 3 / 10 / 30 |
+| --- | --- | --- | --- | --- |
+| iron oxide, $D_{ve}$ = 0.35 μm | 25,680 | 5 | 139 / 141 / 141 / 142 | 3.0 / 9.9 / not measured |
+| iron oxide, $D_{ve}$ = 0.35 μm | 25,680 | 13 | 151 / 154 / 154 / 158 | 3.0 / 10.0 / 29.1 |
+| iron oxide, $D_{ve}$ = 0.35 μm | 25,680 | 64 | 191 / 192 / 197 / 211 | 3.2 / 10.4 / not measured |
+| iron oxide, $D_{ve}$ = 0.60 μm | 124,049 | 13 | 991 / 992 / 996 / 1014 | 3.1 / not measured / not measured |
+| dielectric, $D_{ve}$ = 0.60 μm | 21,903 | 13 | 126 / 126 / 126 / 130 | 3.1 / 10.3 / 30.0 |
+
+"Not measured" marks the cases for which the ordinary solves were not
+run.
+
+- **The time hardly depends on the number of refractive indices.**
+  Between 1 and 30 indices $T_C$ grows by 5 % or less for $L$ = 5 and 13
+  and by about 10 % for $L$ = 64. The gain is close to
+  $N_m$ in every measured case. For a single index the two modes take
+  about the same time ($T_B / T_C$ = 1.0 to 1.1).
+- **Most of the gain comes from the operator build.** With 30 indices it
+  takes 59 to 88 % of $T_C$, and the Krylov process 7 to 30 %. The
+  ordinary mode pays the build once per index.
+- **The shared Krylov space adds to it.** The block products are paid
+  for the slowest index only. For iron oxide at $D_{ve}$ = 0.60 μm the
+  shared process needs 68 block iterations. Thirty separate
+  preconditioned solves would need 1723.
+- **The preconditioning lowers the iteration count.** For a single index
+  the count drops from 61 to 44 (iron oxide, $L = 5$) and from 31 to 16
+  (dielectric).
+- **The two modes agree to the solver tolerance.** Their forward
+  amplitudes differ by at most $4.2 \times 10^{-6}$ in relative terms at
+  tol = $10^{-5}$.
+- **Memory.** The peak resident memory with 30 indices was 4.0 to 4.9 GB
+  for the meshes of 21,903 and 25,680 unknowns and 9.2 GB for 124,049
+  unknowns.
+
+Agreement of the driver output of the two modes, relative to the largest
+magnitude of the compared quantity:
+
+| Driver | tol | Largest difference |
+| --- | --- | --- |
+| `ironoxide_sweep_h5.jl` | 1e-8 | 3.9e-10 |
+| `viem_results/run_viem.jl` | 1e-8 | 7.8e-10 |
+| `viem_results/run_viem.jl` | 1e-5 | 1.5e-06 |
+| `spheroid_sweep_h5.jl` | 1e-5 | 1.5e-06 |
+
+In the iron-oxide driver one row of 3 refractive indices took 150 to
+300 s in the default mode and 50 to 90 s with `--shifted-ri` (4056 to
+7079 unknowns, 4 threads).
+
+The benchmark script is
+[benchmarks/shifted/run_shift_scaling.jl](benchmarks/shifted/run_shift_scaling.jl).
+All conditions, the time breakdown and the iteration counts are in
+[docs/benchmark_results.md §11](docs/benchmark_results.md#11-shifted-block-gmres-for-refractive-index-sweeps).
+
+### Scope and recommendations
+
+- **Homogeneous isotropic particles only.** For an anisotropic particle
+  the change of refractive index is not a scalar shift. A 3-component
+  `m_p` raises an `ArgumentError` in the API. `run_viem.jl` solves such
+  entries one at a time. `ironoxide_sweep_h5.jl` refuses the option
+  together with `--form-biref` or `--biaxial`.
+- **One mesh for the whole list.** Build it for the largest $|m_p|$ of
+  the list. The lower indices are then solved on a finer mesh than they
+  would need alone.
+- **Group refractive indices of similar contrast.** The slowest index
+  sets the number of block iterations. Metals converge slowly. A list
+  that mixes a metal with dielectrics has not been measured.
+- **Block GMRES only.** The process is not restarted, so the Krylov basis
+  is kept in memory as in the ordinary block GMRES. Block BiCGSTAB has
+  no shifted counterpart here.
+- **Tests.** `test/test_shifted_krylov.jl` checks the shifted solver
+  against direct solves and against `block_gmres`.
+  `test/test_shifted_sweep.jl` checks the sweep function against direct
+  solves, against independent `:aim_gmres` solves and against the Mie
+  solution of a sphere.
 
 ## Paper-production workflow (v0.7.0)
 
@@ -607,6 +879,17 @@ julia --project=. benchmarks/cas_v2/doublet_mstm/compare.jl
   Sertel, *Integral Equation Methods for Electromagnetics*; Sheng and
   Song, *Essentials of Computational Electromagnetics*; Mousavi and
   Sukumar (2010). Full references are in `docs/theory_note.pdf`.
+- Block GMRES for many right-hand sides: Simoncini and Gallopoulos
+  (1996), "Convergence properties of block GMRES and matrix
+  polynomials", *Linear Algebra Appl.* 247, 97–119; Moteki (2026), cited
+  below.
+- Shifted refractive-index sweep (theory note, Sec. 11): Argentin,
+  Inzhevatkin and Yurkin (2026), "Efficient refractive-index sweeps in
+  the discrete dipole approximation using shifted Krylov methods",
+  arXiv:2611.15909; Moteki (2026), "Block-Krylov discrete-dipole and
+  volume-integral-equation solvers for multi-orientation light
+  scattering across the dielectric–metal contrast range", *J. Quant.
+  Spectrosc. Radiat. Transfer* 362, 110046.
 
 ## Installation
 
