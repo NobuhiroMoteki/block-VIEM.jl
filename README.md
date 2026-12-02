@@ -198,7 +198,7 @@ results = solve_cas_v2_orientations(
 
 Available methods:
 
-- **`:aim_gmres`** (default, v0.7.1+) — unrestarted Block GMRES (Simoncini-Szyld 1996).
+- **`:aim_gmres`** (default, v0.7.1+) — unrestarted Block GMRES (Saad and Schultz 1986; Simoncini and Gallopoulos 1996).
   Monotone; robust against near-linearly-dependent RHS columns.
 - **`:aim_bicgstab`** — Block BiCGSTAB (Tadano-Sakurai-Kuramashi 2009).
   Typically fewer iterations than GMRES but can break down on degenerate RHS blocks.
@@ -879,10 +879,12 @@ julia --project=. benchmarks/cas_v2/doublet_mstm/compare.jl
   Sertel, *Integral Equation Methods for Electromagnetics*; Sheng and
   Song, *Essentials of Computational Electromagnetics*; Mousavi and
   Sukumar (2010). Full references are in `docs/theory_note.pdf`.
-- Block GMRES for many right-hand sides: Simoncini and Gallopoulos
-  (1996), "Convergence properties of block GMRES and matrix
-  polynomials", *Linear Algebra Appl.* 247, 97–119; Moteki (2026), cited
-  below.
+- Block GMRES for many right-hand sides: Saad and Schultz (1986),
+  "GMRES: A generalized minimal residual algorithm for solving
+  nonsymmetric linear systems", *SIAM J. Sci. Stat. Comput.* 7,
+  856–869; Simoncini and Gallopoulos (1996), "Convergence properties of
+  block GMRES and matrix polynomials", *Linear Algebra Appl.* 247,
+  97–119; Moteki (2026), cited below.
 - Shifted refractive-index sweep (theory note, Sec. 11): Argentin,
   Inzhevatkin and Yurkin (2026), "Efficient refractive-index sweeps in
   the discrete dipole approximation using shifted Krylov methods",

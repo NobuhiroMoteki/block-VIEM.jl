@@ -14,12 +14,13 @@
 Duffy Singular Integration, and AIM-FFT Acceleration\\
 for Light Scattering by Arbitrary Dielectric Particles}
 \author{N.\ Moteki}
-\date{Last updated: 2026-11-20 (Sec.~\ref{sec:shifted-gmres} added and
+\date{Last updated: 2026-12-02 (Sec.~\ref{sec:shifted-gmres} added and
 Sec.~\ref{sec:S-bk} corrected in block-VIEM.jl v0.8.0; the
 descriptions of the implementation in the other sections were brought
 in line with the code in v0.8.1 and v0.8.2; the doublet benchmark of
 Sec.~\ref{sec:doublet-mstm} was re-run for v0.8.3 and its discussion
-corrected in v0.8.4)}
+corrected in v0.8.4; the reference for block GMRES was corrected on
+2026-12-02)}
 
 \begin{document}
 \maketitle
@@ -730,7 +731,8 @@ bulk--bulk kernel $K^{A}$ of Eq.~\eqref{eq:K-A}. The three boundary-face
 contributions $K^{B}, K^{C}, K^{D}$ of Eqs.~\eqref{eq:K-B}--\eqref{eq:K-D}
 are, in the Phase-1a release, stored as a separate sparse matrix
 \texttt{half\_swg\_extra} of dimension $N_{\text{bnd}} \times
-N_{\text{dof}}$, which for the iron-oxide doublet geometry dominates
+N_{\text{dof}}$, which for the two-sphere doublet of
+Sec.~\ref{sec:doublet-mstm} dominates
 total live memory at $81$--$86\%$ (measured at R/5, R/6 mesh
 refinement). This subsection extends the moment-matching projection to
 the boundary-face supports so that $K^{B}, K^{C}, K^{D}$ share the same
@@ -1733,7 +1735,7 @@ the paper-production pilots, which is why block GMRES is the default.
 
 \paragraph{Block GMRES.}
 The default solver (\texttt{method=:aim\_gmres}, since v0.7.1) is
-unrestarted Block GMRES~\cite{SimoncSzyld1996}: a
+unrestarted Block GMRES~\cite{SaadSchultz1986,SimonciniGallopoulos1996}: a
 block-Arnoldi recurrence with thin QR factorization of each new block
 Krylov vector builds an orthonormal basis
 $\mathbf{V}_1,\mathbf{V}_2,\ldots$ of the block Krylov space
@@ -2574,10 +2576,16 @@ in \texttt{docs/benchmark\_results.md} \S 6.
   right-hand sides,''
   \textit{JSIAM Letters} \textbf{1}, 44--47 (2009).
 
-\bibitem{SimoncSzyld1996}
-  V.~Simoncini and D.~B.~Szyld,
-  ``Flexible inner-outer Krylov subspace methods'' / ``Block GMRES,''
-  \textit{Numer.\ Linear Algebra Appl.} \textbf{2}(6), 539--560 (1996).
+\bibitem{SaadSchultz1986}
+  Y.~Saad and M.~H.~Schultz,
+  ``GMRES: A generalized minimal residual algorithm for solving
+  nonsymmetric linear systems,''
+  \textit{SIAM J.\ Sci.\ Stat.\ Comput.} \textbf{7}(3), 856--869 (1986).
+
+\bibitem{SimonciniGallopoulos1996}
+  V.~Simoncini and E.~Gallopoulos,
+  ``Convergence properties of block GMRES and matrix polynomials,''
+  \textit{Linear Algebra Appl.} \textbf{247}, 97--119 (1996).
 
 \bibitem{Argentin2026}
   C.~Argentin, K.~G.~Inzhevatkin, and M.~A.~Yurkin,

@@ -135,9 +135,11 @@ is corrected in 0.8.4.
 
 ## 0.7.9 (2026-05-01 to 2026-05-13)
 
-GitHub release "Paper-production version". It was used for the VIEM results of the
-preprint "Block-Krylov discrete-dipole and volume-integral-equation solvers for
-multi-orientation light scattering across the dielectric–metal contrast range".
+GitHub release "Paper-production version". It was used for the VIEM results of Moteki
+(2026), "Block-Krylov discrete-dipole and volume-integral-equation solvers for
+multi-orientation light scattering across the dielectric–metal contrast range",
+*J. Quant. Spectrosc. Radiat. Transfer* 362, 110046. The paper was a preprint when the
+release was made, and the release notes call it one.
 
 - Reference runners: corrected backward amplitude in the MSTM reference (see the fifth
   row of the table above). New T-matrix (EBCM) reference runners for the oblate spheroid,

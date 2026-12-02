@@ -187,7 +187,7 @@ solves `Z * X = B` where each column of `B` is the projection of one
 incident plane wave.
 
 `method` selects the block solver:
-- `:gmres`    — Unrestarted Block GMRES (Simoncini & Szyld 1996).  Default.
+- `:gmres`    — Unrestarted Block GMRES (Simoncini & Gallopoulos 1996).  Default.
   Monotone convergence; robust against near-linearly-dependent RHS columns.
 - `:bicgstab` — Block BiCGSTAB (Tadano et al. 2009).  Typically fewer
   iterations than GMRES but can break down on degenerate RHS blocks.
